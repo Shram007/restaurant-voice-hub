@@ -1,315 +1,106 @@
 import { useState } from "react";
-import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { Link } from "react-router-dom";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { CallRulesForm } from "@/components/CallRulesForm";
+import { Page } from "@/components/layout/DashboardLayout";
+import { MenuUpload } from "@/components/MenuUpload";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
-import { Check, ArrowRight, ArrowLeft, Upload, Link as LinkIcon } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
+import { VoiceAgentForm } from "@/components/VoiceAgentForm";
+import { useRestaurantData } from "@/hooks/use-restaurant-data";
 import { cn } from "@/lib/utils";
-import { api } from "@/services/api";
-import { useRestaurant } from "@/restaurant-context";
 
-const posProviders = [
-  { id: "square", name: "Square", logo: "⬛" },
-  { id: "clover", name: "Clover", logo: "🍀" },
-  { id: "shift4", name: "Shift4", logo: "💳" },
+const STEPS = [
+  { title: "Menu", heading: "Load your menu", detail: "The agent sells only what's on it." },
+  { title: "Call rules", heading: "Set your call rules", detail: "How the agent handles a call." },
+  { title: "Voice agent", heading: "Connect a voice agent", detail: "Optional. The sample call works without one." },
 ];
 
 const Setup = () => {
-  const [currentStep, setCurrentStep] = useState(1);
-  const [selectedPOS, setSelectedPOS] = useState<string | null>(null);
-  const [settings, setSettings] = useState({
-    defaultPickupTime: "20",
-    maxOrdersPerSlot: "10",
-    enableFallback: true,
-  });
-  const { toast } = useToast();
-  const { selectedRestaurantId } = useRestaurant();
-
-  const steps = [
-    { number: 1, title: "Connect POS" },
-    { number: 2, title: "Upload Menu" },
-    { number: 3, title: "Business Rules" },
-  ];
-
-  const handleComplete = async () => {
-    try {
-      await api.setupRestaurant({
-        name: "My Restaurant",
-        business_rules: JSON.stringify(settings),
-      });
-      toast({
-        title: "Setup complete!",
-        description: "Your AI voice assistant is ready to take orders.",
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to save setup data.",
-        variant: "destructive",
-      });
-    }
-  };
-
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    try {
-      await api.uploadMenu(file, selectedRestaurantId);
-      toast({
-        title: "Success",
-        description: "Menu uploaded successfully",
-      });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to upload menu",
-        variant: "destructive",
-      });
-    }
-  };
+  const [step, setStep] = useState(0);
+  const menu = useRestaurantData("menu", (api, id) => api.getMenu(id));
+  const { heading, detail } = STEPS[step];
 
   return (
-    <DashboardLayout
-      title="Setup Wizard"
-      subtitle="Get your AI voice assistant up and running in minutes."
-    >
-      <div className="max-w-3xl mx-auto space-y-8">
-        {/* Progress Steps */}
-        <div className="flex items-center justify-between">
-          {steps.map((step, index) => (
-            <div key={step.number} className="flex items-center">
-              <div className="flex items-center gap-3">
-                <div
-                  className={cn(
-                    "w-10 h-10 rounded-full flex items-center justify-center font-semibold transition-all",
-                    currentStep > step.number
-                      ? "bg-success text-success-foreground"
-                      : currentStep === step.number
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-muted-foreground"
-                  )}
-                >
-                  {currentStep > step.number ? (
-                    <Check className="w-5 h-5" />
-                  ) : (
-                    step.number
-                  )}
-                </div>
+    <Page title="Setup" subtitle="Three steps to an agent that takes orders.">
+      <div className="max-w-3xl space-y-6">
+        <ol className="flex items-center gap-2 sm:gap-3">
+          {STEPS.map(({ title }, index) => (
+            <li key={title} className="flex flex-1 items-center gap-2 last:flex-none sm:gap-3">
+              <button
+                type="button"
+                onClick={() => setStep(index)}
+                aria-current={index === step ? "step" : undefined}
+                className="flex items-center gap-2 rounded-full pr-1"
+              >
                 <span
                   className={cn(
-                    "font-medium hidden sm:block",
-                    currentStep >= step.number
-                      ? "text-foreground"
-                      : "text-muted-foreground"
+                    "flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold transition-colors",
+                    index < step && "bg-success text-success-foreground",
+                    index === step && "bg-primary text-primary-foreground",
+                    index > step && "bg-muted text-muted-foreground",
                   )}
                 >
-                  {step.title}
+                  {index < step ? <Check className="h-4 w-4" /> : index + 1}
                 </span>
-              </div>
-              {index < steps.length - 1 && (
-                <div
-                  className={cn(
-                    "w-12 md:w-24 h-0.5 mx-4",
-                    currentStep > step.number ? "bg-success" : "bg-muted"
-                  )}
-                />
-              )}
-            </div>
+                <span className={cn("text-sm font-medium", index !== step && "sr-only text-muted-foreground sm:not-sr-only")}>
+                  {title}
+                </span>
+              </button>
+              {index < STEPS.length - 1 && <span className={cn("h-0.5 flex-1", index < step ? "bg-success" : "bg-muted")} />}
+            </li>
           ))}
-        </div>
+        </ol>
 
-        {/* Step Content */}
-        <div className="bg-card rounded-2xl border shadow-card p-6 md:p-8 animate-slide-up">
-          {currentStep === 1 && (
-            <div className="space-y-6">
-              <div className="text-center space-y-2">
-                <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto">
-                  <LinkIcon className="w-7 h-7 text-primary" />
-                </div>
-                <h2 className="text-xl font-semibold text-foreground">
-                  Connect Your POS System
-                </h2>
-                <p className="text-muted-foreground">
-                  Link your point-of-sale to automatically sync orders.
+        <section className="space-y-6 rounded-2xl border bg-card p-5 shadow-card sm:p-6">
+          <div>
+            <h2 className="text-xl font-semibold">{heading}</h2>
+            <p className="text-sm text-muted-foreground">{detail}</p>
+          </div>
+
+          {step === 0 && (
+            <>
+              <MenuUpload />
+              {menu.data && (
+                <p className="text-sm text-muted-foreground">
+                  {menu.data.length
+                    ? `There are ${menu.data.length} items on the menu now. Keep them, or replace them above.`
+                    : "The menu is empty."}
                 </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {posProviders.map((provider) => (
-                  <button
-                    key={provider.id}
-                    onClick={() => setSelectedPOS(provider.id)}
-                    className={cn(
-                      "p-6 rounded-xl border-2 transition-all hover:border-primary/50",
-                      selectedPOS === provider.id
-                        ? "border-primary bg-primary/5"
-                        : "border-border"
-                    )}
-                  >
-                    <div className="text-4xl mb-3">{provider.logo}</div>
-                    <p className="font-semibold text-foreground">{provider.name}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {selectedPOS === provider.id ? "Connected" : "Click to connect"}
-                    </p>
-                  </button>
-
-                ))}
-              </div>
-
-              {selectedPOS && (
-                <div className="bg-muted p-4 rounded-xl animate-fade-in space-y-3">
-                  <Label>
-                    Enter your {posProviders.find(p => p.id === selectedPOS)?.name} API Key
-                  </Label>
-                  <div className="flex gap-2">
-                    <Input type="password" placeholder="sk_test_..." className="font-mono bg-background" />
-                    <Button onClick={() => toast({ title: "Connected", description: `Successfully connected to ${posProviders.find(p => p.id === selectedPOS)?.name}` })}>
-                      Connect
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    This allows us to sync menu items and push orders directly to your POS.
-                  </p>
-                </div>
               )}
-            </div>
+            </>
+          )}
+          {step === 1 && <CallRulesForm />}
+          {step === 2 && (
+            <>
+              <VoiceAgentForm />
+              <p className="text-sm text-muted-foreground">
+                Sending orders to a till system such as Square or Clover isn't built yet.
+              </p>
+            </>
           )}
 
-          {currentStep === 2 && (
-            <div className="space-y-6">
-              <div className="text-center space-y-2">
-                <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto">
-                  <Upload className="w-7 h-7 text-primary" />
-                </div>
-                <h2 className="text-xl font-semibold text-foreground">
-                  Upload Menu, Ingredients & FAQs
-                </h2>
-                <p className="text-muted-foreground">
-                  Help your AI understand your full menu including ingredients for allergy checks.
-                </p>
-              </div>
-
-              <div className="relative border-2 border-dashed border-primary/30 rounded-xl p-8 text-center hover:border-primary/50 transition-colors cursor-pointer">
-                <Input
-                  type="file"
-                  accept=".csv"
-                  onChange={handleFileUpload}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                />
-                <Upload className="w-10 h-10 mx-auto text-primary/50 mb-4" />
-                <p className="font-medium text-foreground">
-                  Drop your menu CSV here
-                </p>
-                <p className="text-sm text-muted-foreground mt-1">
-                  or click to browse files
-                </p>
-                <Button variant="outline" size="sm" className="mt-4">
-                  Choose File
-                </Button>
-              </div>
-
-              <div className="bg-muted/50 rounded-xl p-4">
-                <p className="text-sm font-medium text-foreground mb-2">
-                  Preview
-                </p>
-                <div className="text-sm text-muted-foreground">
-                  No file uploaded yet. Upload a CSV with columns: name, category, price, description, ingredients.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {currentStep === 3 && (
-            <div className="space-y-6">
-              <div className="text-center space-y-2">
-                <h2 className="text-xl font-semibold text-foreground">
-                  Configure Business Rules
-                </h2>
-                <p className="text-muted-foreground">
-                  Set default behaviors for your AI assistant.
-                </p>
-              </div>
-
-              <div className="space-y-6">
-                <div className="space-y-2">
-                  <Label htmlFor="pickupTime">Default Pickup Time (minutes)</Label>
-                  <Input
-                    id="pickupTime"
-                    type="number"
-                    value={settings.defaultPickupTime}
-                    onChange={(e) =>
-                      setSettings({ ...settings, defaultPickupTime: e.target.value })
-                    }
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    How long before orders are ready for pickup
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="maxOrders">Max Orders Per Time Slot</Label>
-                  <Input
-                    id="maxOrders"
-                    type="number"
-                    value={settings.maxOrdersPerSlot}
-                    onChange={(e) =>
-                      setSettings({ ...settings, maxOrdersPerSlot: e.target.value })
-                    }
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Limit orders to prevent kitchen overload
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between p-4 bg-muted/50 rounded-xl">
-                  <div>
-                    <p className="font-medium text-foreground">
-                      Enable Human Fallback
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      Transfer complex calls to staff
-                    </p>
-                  </div>
-                  <Switch
-                    checked={settings.enableFallback}
-                    onCheckedChange={(checked) =>
-                      setSettings({ ...settings, enableFallback: checked })
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Navigation */}
-          <div className="flex items-center justify-between pt-6 mt-6 border-t border-border">
-            <Button
-              variant="outline"
-              onClick={() => setCurrentStep(currentStep - 1)}
-              disabled={currentStep === 1}
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Previous
+          <div className="flex items-center justify-between border-t pt-5">
+            <Button variant="outline" onClick={() => setStep(step - 1)} disabled={step === 0}>
+              <ArrowLeft />
+              Back
             </Button>
-
-            {currentStep < 3 ? (
-              <Button onClick={() => setCurrentStep(currentStep + 1)}>
-                Next Step
-                <ArrowRight className="w-4 h-4" />
+            {step < STEPS.length - 1 ? (
+              <Button onClick={() => setStep(step + 1)}>
+                Next
+                <ArrowRight />
               </Button>
             ) : (
-              <Button onClick={handleComplete}>
-                Complete Setup
-                <Check className="w-4 h-4" />
+              <Button asChild>
+                <Link to="/">
+                  Try a call
+                  <ArrowRight />
+                </Link>
               </Button>
             )}
           </div>
-        </div>
+        </section>
       </div>
-    </DashboardLayout >
+    </Page>
   );
 };
 

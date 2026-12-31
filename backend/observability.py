@@ -1,8 +1,11 @@
 """
 Structured observability for restaurant-voice-hub.
 Emits JSON log lines for every tool invocation, error, and pipeline event.
+
+Lines go to stderr: the MCP server speaks JSON-RPC over stdout, and a log line there would break it.
 """
 import json
+import sys
 import time
 import uuid
 from datetime import datetime, timezone
@@ -18,7 +21,7 @@ def _emit(level: str, event: str, **fields: Any) -> None:
         "event": event,
         **fields,
     }
-    print(json.dumps(record), flush=True)
+    print(json.dumps(record), file=sys.stderr, flush=True)
 
 
 def log_info(event: str, **fields: Any) -> None:
@@ -36,7 +39,7 @@ def log_warn(event: str, **fields: Any) -> None:
 def trace_tool(tool_name: str) -> Callable:
     """
     Decorator that wraps a tool endpoint function with structured logging.
-    Logs: tool name, request payload, response, latency_ms, and any errors.
+    Logs: tool name, latency_ms, and any errors. Payloads hold names and phone numbers, so they stay out.
     """
     def decorator(fn: Callable) -> Callable:
         @wraps(fn)

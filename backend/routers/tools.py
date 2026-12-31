@@ -1,19 +1,29 @@
-from fastapi import APIRouter
+from typing import Optional
+
+from fastapi import APIRouter, Depends
+
+from backend.auth import require_api_key
+from backend.config import settings
 from backend.models import (
-    MenuResponse, OrderCreateRequest, OrderResponse, 
-    EtaRequest, EtaResponse, OrderConfirmRequest, OrderConfirmResponse,
-    HandoffRequest, HandoffResponse
+    EtaRequest,
+    EtaResponse,
+    HandoffRequest,
+    HandoffResponse,
+    MenuResponse,
+    OrderConfirmRequest,
+    OrderConfirmResponse,
+    OrderCreateRequest,
+    OrderResponse,
 )
+from backend.observability import trace_tool
 from backend.services.menu_service import MenuService
 from backend.services.order_service import OrderService
-from backend.config import settings
-from backend.observability import trace_tool
 
-router = APIRouter(prefix="/tool", tags=["Tools"])
+router = APIRouter(prefix="/tool", tags=["Tools"], dependencies=[Depends(require_api_key)])
 
 @router.get("/menu_search", response_model=MenuResponse)
 @trace_tool("menu_search")
-def menu_search(restaurant_id: str = settings.DEFAULT_RESTAURANT_ID, query: str = None, limit: int = 20):
+def menu_search(restaurant_id: str = settings.DEFAULT_RESTAURANT_ID, query: Optional[str] = None, limit: int = 20):
     return MenuService.search_menu(restaurant_id, query, limit)
 
 @router.post("/order_create_or_update", response_model=OrderResponse)

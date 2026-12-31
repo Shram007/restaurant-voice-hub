@@ -1,0 +1,1 @@
+export const AGENT_ID_KEY = "ELEVEN_LABS_AGENT_ID";

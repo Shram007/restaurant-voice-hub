@@ -25,7 +25,7 @@
     --secondary-foreground: 240 10% 20%;
 
     --muted: 30 15% 94%;
-    --muted-foreground: 240 5% 50%;
+    --muted-foreground: 240 5% 42%;
 
     --accent: 160 60% 45%;
     --accent-foreground: 0 0% 100%;
@@ -44,6 +44,11 @@
     --success-foreground: 0 0% 100%;
     --warning: 38 92% 50%;
     --warning-foreground: 0 0% 100%;
+
+    /* Darker versions of the same hues, for small text on a tint */
+    --primary-text: 16 80% 36%;
+    --success-text: 160 70% 23%;
+    --warning-text: 30 90% 26%;
 
     --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 240 10% 30%;
@@ -85,6 +90,10 @@
 
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
+
+    --primary-text: 16 85% 70%;
+    --success-text: 160 60% 65%;
+    --warning-text: 38 92% 65%;
 
     --border: 240 10% 18%;
     --input: 240 10% 18%;
@@ -162,5 +171,14 @@
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

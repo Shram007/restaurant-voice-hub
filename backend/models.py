@@ -1,5 +1,7 @@
-from pydantic import BaseModel
-from typing import List, Optional, Literal
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, Field
+
 
 class ModifierOption(BaseModel):
     name: str
@@ -13,8 +15,20 @@ class MenuItem(BaseModel):
     availability: bool
     modifiers: List[ModifierOption] = []
 
+class MenuItemInput(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: str = Field(default="General", min_length=1, max_length=60)
+    price: float = Field(ge=0, le=10000)
+    availability: bool = True
+
+class FAQItem(BaseModel):
+    id: Optional[str] = None
+    question: str
+    answer: str
+
 class MenuResponse(BaseModel):
     matches: List[MenuItem]
+    faqs: List[FAQItem] = []
     notes: Optional[str] = None
 
 class ModifierSelection(BaseModel):
@@ -23,7 +37,7 @@ class ModifierSelection(BaseModel):
 
 class OrderItem(BaseModel):
     item_id: str
-    quantity: int
+    quantity: int = Field(ge=1, le=99)
     modifier_selections: List[ModifierSelection] = []
     special_instructions: Optional[str] = None
 
@@ -31,15 +45,16 @@ class OrderCreateRequest(BaseModel):
     restaurant_id: str
     call_id: str
     order_id: Optional[str] = None
-    fulfillment: Literal["pickup", "delivery"] = "pickup"
+    # On an update, anything left out keeps its saved value. Items, when sent, are the whole list.
+    fulfillment: Optional[Literal["pickup", "delivery"]] = None
     customer_name: Optional[str] = None
     phone: Optional[str] = None
-    items: List[OrderItem] = []
+    items: Optional[List[OrderItem]] = None
     notes: Optional[str] = None
 
 class OrderResponse(BaseModel):
     order_id: str
-    status: Literal["draft", "confirmed", "cancelled"]
+    status: Literal["draft", "confirmed", "in_progress", "ready", "cancelled"]
     subtotal: float
     tax: float
     total: float
@@ -82,8 +97,3 @@ class HandoffResponse(BaseModel):
 
 class AvailabilityUpdate(BaseModel):
     available: bool
-
-class FAQItem(BaseModel):
-    id: Optional[str] = None
-    question: str
-    answer: str
