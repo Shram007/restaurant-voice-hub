@@ -1,22 +1,35 @@
 import { createContext, useContext, useMemo, useState, ReactNode } from "react";
+import { restaurants } from "@/demo/seed";
 
 type RestaurantContextValue = {
   selectedRestaurantId: string;
   setSelectedRestaurantId: (restaurantId: string) => void;
 };
 
-const DEFAULT_RESTAURANT_ID = "demo_restaurant";
+const KEY = "selected_restaurant_id";
+
+const firstRestaurant = () => {
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (restaurants.some((r) => r.id === saved)) return saved!;
+  } catch {
+    // Storage is blocked, so start from the first one.
+  }
+  return restaurants[0].id;
+};
 
 const RestaurantContext = createContext<RestaurantContextValue | undefined>(undefined);
 
 export function RestaurantProvider({ children }: { children: ReactNode }) {
-  const [selectedRestaurantIdState, setSelectedRestaurantIdState] = useState<string>(
-    () => localStorage.getItem("selected_restaurant_id") || DEFAULT_RESTAURANT_ID
-  );
+  const [selectedRestaurantIdState, setSelectedRestaurantIdState] = useState<string>(firstRestaurant);
 
   const setSelectedRestaurantId = (restaurantId: string) => {
     setSelectedRestaurantIdState(restaurantId);
-    localStorage.setItem("selected_restaurant_id", restaurantId);
+    try {
+      localStorage.setItem(KEY, restaurantId);
+    } catch {
+      // Storage is blocked. The choice lasts until the page is reloaded.
+    }
   };
 
   const value = useMemo(

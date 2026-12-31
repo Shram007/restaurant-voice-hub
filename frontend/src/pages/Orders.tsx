@@ -1,287 +1,199 @@
-import { useEffect, useState } from "react";
-import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { StatCard } from "@/components/dashboard/StatCard";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { api } from "@/services/api";
-import { useRestaurant } from "@/restaurant-context";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Calendar as DatePicker } from "@/components/ui/calendar";
-import {
-  ShoppingBag,
-  DollarSign,
-  TrendingUp,
-  Search,
-  Calendar,
-} from "lucide-react";
-import { format } from "date-fns";
+import { useState } from "react";
+import { endOfDay, format } from "date-fns";
+import { Calendar, DollarSign, Search, ShoppingBag, TrendingUp } from "lucide-react";
 import type { DateRange } from "react-day-picker";
+import { OrderPill } from "@/components/dashboard/Pills";
+import { StatCard } from "@/components/dashboard/StatCard";
+import { Page } from "@/components/layout/DashboardLayout";
+import { Empty, LoadState } from "@/components/LoadState";
+import { Button } from "@/components/ui/button";
+import { Calendar as DatePicker } from "@/components/ui/calendar";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useRestaurantData } from "@/hooks/use-restaurant-data";
+import { itemList, money, shortId, when } from "@/lib/format";
+import type { Range } from "@/services/types";
 
-type FilterType = "today" | "week" | "month" | "year" | "custom";
+const RANGES: [Range, string][] = [
+  ["today", "Today"],
+  ["week", "This week"],
+  ["month", "This month"],
+  ["year", "This year"],
+];
 
 const Orders = () => {
-  const [filter, setFilter] = useState<FilterType>("today");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [customRange, setCustomRange] = useState<DateRange | undefined>();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [orders, setOrders] = useState<any[]>([]);
-  const [stats, setStats] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const { selectedRestaurantId } = useRestaurant();
+  const [range, setRange] = useState<Range>("today");
+  const [status, setStatus] = useState("all");
+  const [dates, setDates] = useState<DateRange | undefined>();
+  const [search, setSearch] = useState("");
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
+  const span =
+    range === "custom" && dates?.from
+      ? { start: dates.from.toISOString(), end: endOfDay(dates.to ?? dates.from).toISOString() }
+      : undefined;
+  const orders = useRestaurantData("orders", (api, id) => api.getOrders(id, range, status, span), {
+    extra: [range, status, span],
+    poll: true,
+  });
 
-        const customStart =
-          filter === "custom" && customRange?.from
-            ? customRange.from.toISOString()
-            : undefined;
-        const customEnd =
-          filter === "custom" && customRange?.to
-            ? customRange.to.toISOString()
-            : undefined;
-
-        const [ordersData, statsData] = await Promise.all([
-          api.getOrders(
-            filter,
-            selectedRestaurantId,
-            statusFilter,
-            customStart,
-            customEnd
-          ),
-          api.getStats(selectedRestaurantId)
-        ]);
-        setOrders(ordersData);
-        setStats(statsData);
-      } catch (error) {
-        console.error("Error fetching orders:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, [filter, statusFilter, customRange?.from, customRange?.to, selectedRestaurantId]);
-
-  const filteredOrders = (orders || []).filter(
-    (order) =>
-      (order.customer_name?.toLowerCase() || "").includes(searchQuery.toLowerCase()) ||
-      (order.id?.toLowerCase() || "").includes(searchQuery.toLowerCase())
+  const wanted = search.trim().toLowerCase();
+  const shown = (orders.data ?? []).filter((order) =>
+    [order.customer_name, order.phone, order.order_id, itemList(order.items)].some((text) =>
+      (text ?? "").toLowerCase().includes(wanted),
+    ),
   );
+  const placed = shown.filter((order) => order.status !== "draft" && order.status !== "cancelled");
+  const revenue = placed.reduce((sum, order) => sum + Number(order.total), 0);
 
-  const customFilterLabel =
-    customRange?.from && customRange?.to
-      ? `${format(customRange.from, "MMM d")} - ${format(customRange.to, "MMM d")}`
-      : "Custom";
+  const datesLabel = dates?.from
+    ? `${format(dates.from, "MMM d")} to ${format(dates.to ?? dates.from, "MMM d")}`
+    : "Pick dates";
 
   return (
-    <DashboardLayout
-      title="Orders"
-      subtitle="Track and manage all orders placed through your AI assistant."
-    >
+    <Page title="Orders" subtitle="Every order placed through your voice assistant.">
       <div className="space-y-6">
-        {/* Stats */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <StatCard
-            title="Total Orders"
-            value={stats?.ordersToday ?? 0}
-            icon={<ShoppingBag className="w-5 h-5" />}
-            variant="success"
-          />
-          <StatCard
-            title="Revenue"
-            value={`$${(stats?.revenue ?? 0).toLocaleString()}`}
-            icon={<DollarSign className="w-5 h-5" />}
-          />
-          <StatCard
-            title="Avg Order Value"
-            value={`$${(stats?.avgOrderValue ?? 0).toFixed(2)}`}
-            icon={<TrendingUp className="w-5 h-5" />}
-          />
-          <StatCard
-            title="Platform Commission"
-            value={`$${((stats?.revenue ?? 0) * 0.1).toFixed(2)}`}
-            subtitle="10% (Est.)"
-            icon={<DollarSign className="w-5 h-5" />}
-            variant="warning"
-          />
-        </div>
-
-        {/* Filters */}
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              placeholder="Search orders..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10"
-            />
-          </div>
-
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-full sm:w-[180px]">
-              <SelectValue placeholder="Order status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Statuses</SelectItem>
-              <SelectItem value="confirmed">Confirmed</SelectItem>
-              <SelectItem value="draft">Draft</SelectItem>
-              <SelectItem value="in_progress">In Progress</SelectItem>
-              <SelectItem value="ready">Ready</SelectItem>
-              <SelectItem value="cancelled">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <div className="flex gap-2 flex-wrap">
-            {(["today", "week", "month", "year"] as FilterType[]).map((f) => (
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+          <div className="flex flex-wrap gap-2">
+            {RANGES.map(([value, label]) => (
               <Button
-                key={f}
-                variant={filter === f ? "default" : "outline"}
+                key={value}
+                variant={range === value ? "default" : "outline"}
                 size="sm"
-                onClick={() => setFilter(f)}
+                aria-pressed={range === value}
+                onClick={() => setRange(value)}
               >
-                {f === "today" ? "Today" : f === "week" ? "This Week" : f === "month" ? "This Month" : "This Year"}
+                {label}
               </Button>
             ))}
-
             <Popover>
               <PopoverTrigger asChild>
-                <Button
-                  variant={filter === "custom" ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setFilter("custom")}
-                >
-                  <Calendar className="w-4 h-4" />
-                  {customFilterLabel}
+                <Button variant={range === "custom" ? "default" : "outline"} size="sm">
+                  <Calendar />
+                  {datesLabel}
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0" align="end">
                 <DatePicker
                   mode="range"
-                  selected={customRange}
-                  onSelect={(range) => {
-                    setCustomRange(range);
-                    setFilter("custom");
+                  selected={dates}
+                  disabled={{ after: new Date() }}
+                  onSelect={(next) => {
+                    setDates(next);
+                    setRange(next?.from ? "custom" : "today");
                   }}
-                  numberOfMonths={2}
                 />
               </PopoverContent>
             </Popover>
           </div>
-        </div>
-
-        {/* Orders Table */}
-        <div className="bg-card rounded-2xl border shadow-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border bg-muted/50">
-                  <th className="text-left px-5 py-4 text-sm font-semibold text-foreground">
-                    Order ID
-                  </th>
-                  <th className="text-left px-5 py-4 text-sm font-semibold text-foreground">
-                    Customer
-                  </th>
-                  <th className="text-left px-5 py-4 text-sm font-semibold text-foreground hidden md:table-cell">
-                    Phone
-                  </th>
-                  <th className="text-left px-5 py-4 text-sm font-semibold text-foreground hidden lg:table-cell">
-                    Items
-                  </th>
-                  <th className="text-right px-5 py-4 text-sm font-semibold text-foreground">
-                    Total
-                  </th>
-                  <th className="text-center px-5 py-4 text-sm font-semibold text-foreground">
-                    Status
-                  </th>
-                  <th className="text-right px-5 py-4 text-sm font-semibold text-foreground">
-                    ETA
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="text-center py-10 text-muted-foreground">
-                      Loading orders...
-                    </td>
-                  </tr>
-                ) : filteredOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="text-center py-10 text-muted-foreground">
-                      No orders found.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredOrders.map((order) => (
-                    <tr
-                      key={order.id}
-                      className="hover:bg-muted/30 transition-colors"
-                    >
-                      <td className="px-5 py-4">
-                        <span className="font-mono text-sm text-foreground">
-                          {order.id}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4">
-                        <span className="font-medium text-foreground">
-                          {order.customer_name}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 hidden md:table-cell">
-                        <span className="text-sm text-muted-foreground">
-                          {order.phone}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 hidden lg:table-cell">
-                        <span className="text-sm text-muted-foreground truncate max-w-xs block">
-                          {order.items}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <span className="font-semibold text-foreground">
-                          ${Number(order.total || 0).toFixed(2)}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 text-center">
-                        <span
-                          className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium ${
-                            order.status === "confirmed"
-                              ? "bg-primary/10 text-primary"
-                              : order.status === "in_progress"
-                              ? "bg-warning/10 text-warning"
-                              : "bg-success/10 text-success"
-                          }`}
-                        >
-                          {order.status === "in_progress"
-                            ? "In Progress"
-                            : (order.status || "").charAt(0).toUpperCase() +
-                              (order.status || "").slice(1)}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <span className="text-sm text-muted-foreground">
-                          {order.eta}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <div className="flex flex-1 flex-col gap-3 sm:flex-row xl:justify-end">
+            <div className="relative flex-1 xl:max-w-xs">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="Search orders"
+                placeholder="Search name, phone or item"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="pl-10"
+              />
+            </div>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger aria-label="Order status" className="sm:w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="confirmed">Confirmed</SelectItem>
+                <SelectItem value="in_progress">In progress</SelectItem>
+                <SelectItem value="ready">Ready</SelectItem>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="cancelled">Cancelled</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
+
+        <LoadState query={orders}>
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+              <StatCard title="Orders placed" value={placed.length} icon={<ShoppingBag className="h-5 w-5" />} variant="success" />
+              <StatCard title="Revenue" value={money(revenue)} icon={<DollarSign className="h-5 w-5" />} />
+              <StatCard
+                title="Average order"
+                value={money(placed.length ? revenue / placed.length : 0)}
+                icon={<TrendingUp className="h-5 w-5" />}
+              />
+              <StatCard
+                title="Commission"
+                value={money(revenue * 0.1)}
+                subtitle="Platform, 10% est."
+                icon={<DollarSign className="h-5 w-5" />}
+                variant="warning"
+              />
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border bg-card shadow-card">
+              {!shown.length ? (
+                <Empty>No orders match.</Empty>
+              ) : (
+                <>
+                  <ul className="divide-y md:hidden">
+                    {shown.map((order) => (
+                      <li key={order.order_id} className="space-y-1.5 p-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="font-medium">{order.customer_name || "No name yet"}</p>
+                          <p className="font-semibold tabular-nums">{money(order.total)}</p>
+                        </div>
+                        <p className="text-sm text-muted-foreground">{itemList(order.items) || "Nothing yet"}</p>
+                        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                          <span>
+                            {when(order.created_at)}
+                            {order.phone && ` · ${order.phone}`}
+                          </span>
+                          <OrderPill status={order.status} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <table className="hidden w-full text-sm md:table">
+                    <thead className="border-b bg-muted/50 text-left">
+                      <tr className="[&>th]:px-4 [&>th]:py-3 [&>th]:font-semibold lg:[&>th]:px-5">
+                        <th>Order</th>
+                        <th>Customer</th>
+                        <th>Items</th>
+                        <th className="text-right">Total</th>
+                        <th>Status</th>
+                        <th className="text-right">Placed</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {shown.map((order) => (
+                        <tr key={order.order_id} className="align-top transition-colors hover:bg-muted/30 [&>td]:px-4 [&>td]:py-3.5 lg:[&>td]:px-5">
+                          <td className="whitespace-nowrap font-mono text-xs leading-5" title={order.order_id}>
+                            {shortId(order.order_id)}
+                          </td>
+                          <td>
+                            <p className="font-medium">{order.customer_name || "No name yet"}</p>
+                            <p className="whitespace-nowrap text-xs text-muted-foreground">{order.phone || "No phone yet"}</p>
+                          </td>
+                          <td className="text-muted-foreground">{itemList(order.items) || "Nothing yet"}</td>
+                          <td className="text-right font-semibold tabular-nums">{money(order.total)}</td>
+                          <td>
+                            <OrderPill status={order.status} />
+                          </td>
+                          <td className="whitespace-nowrap text-right text-muted-foreground">{when(order.created_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+            </div>
+          </div>
+        </LoadState>
       </div>
-    </DashboardLayout>
+    </Page>
   );
 };
 

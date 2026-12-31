@@ -1,7 +1,9 @@
 """Tests for structured observability utilities."""
 import json
+
 import pytest
-from backend.observability import trace_tool, log_info, log_error
+
+from backend.observability import log_info, trace_tool
 
 
 def test_trace_tool_logs_success(capsys):
@@ -11,8 +13,8 @@ def test_trace_tool_logs_success(capsys):
 
     my_tool()
     captured = capsys.readouterr()
-    lines = [l for l in captured.out.strip().splitlines() if l]
-    events = [json.loads(l)["event"] for l in lines]
+    lines = [line for line in captured.err.strip().splitlines() if line]
+    events = [json.loads(line)["event"] for line in lines]
     assert "tool_invoked" in events
     assert "tool_success" in events
 
@@ -26,8 +28,8 @@ def test_trace_tool_logs_error(capsys):
         bad_tool()
 
     captured = capsys.readouterr()
-    lines = [l for l in captured.out.strip().splitlines() if l]
-    records = [json.loads(l) for l in lines]
+    lines = [line for line in captured.err.strip().splitlines() if line]
+    records = [json.loads(line) for line in lines]
     events = [r["event"] for r in records]
     assert "tool_error" in events
     error_line = next(r for r in records if r["event"] == "tool_error")
@@ -38,7 +40,7 @@ def test_trace_tool_logs_error(capsys):
 def test_log_info_is_valid_json(capsys):
     log_info("test_event", foo="bar", count=42)
     captured = capsys.readouterr()
-    record = json.loads(captured.out.strip())
+    record = json.loads(captured.err.strip())
     assert record["event"] == "test_event"
     assert record["foo"] == "bar"
     assert record["level"] == "INFO"

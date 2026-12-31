@@ -1,0 +1,516 @@
+{
+  "about": "What the five agent tools must do. backend/tests/test_tools.py runs these against the Python tools, and frontend/src/demo/tools.test.ts runs them against the browser demo's copy.",
+  "restaurant_id": "test_kitchen",
+  "menu": [
+    {
+      "item_id": "m1",
+      "name": "Margherita Pizza",
+      "category": "Pizza",
+      "price": 16.99,
+      "availability": true,
+      "modifiers": []
+    },
+    {
+      "item_id": "m2",
+      "name": "Pepperoni Pizza",
+      "category": "Pizza",
+      "price": 18.99,
+      "availability": true,
+      "modifiers": []
+    },
+    {
+      "item_id": "m3",
+      "name": "Caesar Salad",
+      "category": "Salads",
+      "price": 11.99,
+      "availability": true,
+      "modifiers": []
+    },
+    {
+      "item_id": "m4",
+      "name": "Tiramisu",
+      "category": "Desserts",
+      "price": 8.5,
+      "availability": false,
+      "modifiers": []
+    },
+    {
+      "item_id": "m5",
+      "name": "Jalapeño Poppers",
+      "category": "Sides",
+      "price": 7.25,
+      "availability": true,
+      "modifiers": []
+    }
+  ],
+  "faqs": [
+    {
+      "id": "f1",
+      "question": "What are your opening hours?",
+      "answer": "11 AM to 10 PM every day."
+    },
+    {
+      "id": "f2",
+      "question": "Do you have vegetarian dishes?",
+      "answer": "Yes, the pizzas and salads marked with a leaf."
+    }
+  ],
+  "cases": [
+    {
+      "name": "an empty search lists the whole menu",
+      "steps": [
+        {
+          "tool": "menu_search",
+          "args": {
+            "restaurant_id": "test_kitchen"
+          },
+          "expect": {
+            "match_ids": [
+              "m1",
+              "m2",
+              "m3",
+              "m4",
+              "m5"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "small words around the item don't matter",
+      "steps": [
+        {
+          "tool": "menu_search",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "query": "what kind of pizzas do you have"
+          },
+          "expect": {
+            "match_ids": [
+              "m1",
+              "m2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a search needs every word to match",
+      "steps": [
+        {
+          "tool": "menu_search",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "query": "pepperoni salad"
+          },
+          "expect": {
+            "match_ids": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "accents and plurals don't matter",
+      "steps": [
+        {
+          "tool": "menu_search",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "query": "jalapeno popper"
+          },
+          "expect": {
+            "match_ids": [
+              "m5"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "the start of a word is enough",
+      "steps": [
+        {
+          "tool": "menu_search",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "query": "marg"
+          },
+          "expect": {
+            "match_ids": [
+              "m1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a search also finds answers",
+      "steps": [
+        {
+          "tool": "menu_search",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "query": "what are your hours"
+          },
+          "expect": {
+            "match_ids": [],
+            "faq_ids": [
+              "f1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a sold out item shows up as unavailable",
+      "steps": [
+        {
+          "tool": "menu_search",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "query": "tiramisu"
+          },
+          "expect": {
+            "match_ids": [
+              "m4"
+            ],
+            "unavailable_ids": [
+              "m4"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an order from first item to confirmation",
+      "steps": [
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "items": [
+              {
+                "item_id": "m1",
+                "quantity": 2
+              },
+              {
+                "item_id": "m3",
+                "quantity": 1
+              }
+            ]
+          },
+          "expect": {
+            "status": "draft",
+            "subtotal": 45.97,
+            "tax": 4.08,
+            "total": 50.05,
+            "missing_fields": [
+              "customer_name",
+              "phone"
+            ],
+            "validation_errors": []
+          }
+        },
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "order_id": "$order",
+            "customer_name": "Sam"
+          },
+          "expect": {
+            "subtotal": 45.97,
+            "missing_fields": [
+              "phone"
+            ]
+          }
+        },
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "order_id": "$order",
+            "phone": "555-0142"
+          },
+          "expect": {
+            "total": 50.05,
+            "missing_fields": []
+          }
+        },
+        {
+          "tool": "get_eta",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "expect": {
+            "eta_minutes": 30
+          }
+        },
+        {
+          "tool": "order_confirm",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "expect": {
+            "confirmed": true,
+            "total": 50.05,
+            "pickup_eta_minutes": 30,
+            "payment_link": null
+          }
+        },
+        {
+          "tool": "get_eta",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "expect": {
+            "eta_minutes": 32
+          }
+        }
+      ]
+    },
+    {
+      "name": "items sent on an update replace the list",
+      "steps": [
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "items": [
+              {
+                "item_id": "m1",
+                "quantity": 2
+              }
+            ]
+          },
+          "expect": {
+            "subtotal": 33.98
+          }
+        },
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "order_id": "$order",
+            "items": [
+              {
+                "item_id": "m2",
+                "quantity": 1
+              }
+            ]
+          },
+          "expect": {
+            "subtotal": 18.99,
+            "tax": 1.69,
+            "total": 20.68
+          }
+        }
+      ]
+    },
+    {
+      "name": "sold out and unknown items stay off the order",
+      "steps": [
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "items": [
+              {
+                "item_id": "m4",
+                "quantity": 1
+              },
+              {
+                "item_id": "nope",
+                "quantity": 1
+              }
+            ]
+          },
+          "expect": {
+            "subtotal": 0,
+            "total": 0,
+            "missing_fields": [
+              "customer_name",
+              "phone",
+              "items"
+            ],
+            "validation_errors": [
+              "Tiramisu is unavailable",
+              "Item nope not found"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an order with no phone number can't be confirmed",
+      "steps": [
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "customer_name": "Sam",
+            "items": [
+              {
+                "item_id": "m1",
+                "quantity": 1
+              }
+            ]
+          },
+          "expect": {
+            "missing_fields": [
+              "phone"
+            ]
+          }
+        },
+        {
+          "tool": "order_confirm",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "error": "Missing before this order can be confirmed: phone"
+        }
+      ]
+    },
+    {
+      "name": "confirming twice changes nothing",
+      "steps": [
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "customer_name": "Sam",
+            "phone": "555-0142",
+            "items": [
+              {
+                "item_id": "m1",
+                "quantity": 1
+              }
+            ]
+          },
+          "expect": {
+            "missing_fields": []
+          }
+        },
+        {
+          "tool": "order_confirm",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "expect": {
+            "confirmed": true
+          }
+        },
+        {
+          "tool": "order_confirm",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "expect": {
+            "confirmed": true
+          }
+        },
+        {
+          "tool": "get_eta",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "expect": {
+            "eta_minutes": 32
+          }
+        }
+      ]
+    },
+    {
+      "name": "a confirmed order can't be changed",
+      "steps": [
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "customer_name": "Sam",
+            "phone": "555-0142",
+            "items": [
+              {
+                "item_id": "m1",
+                "quantity": 1
+              }
+            ]
+          },
+          "expect": {}
+        },
+        {
+          "tool": "order_confirm",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "$order"
+          },
+          "expect": {
+            "confirmed": true
+          }
+        },
+        {
+          "tool": "order_create_or_update",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "order_id": "$order",
+            "items": []
+          },
+          "expect": {
+            "status": "confirmed",
+            "subtotal": 16.99,
+            "validation_errors": [
+              "This order is already confirmed, so it can't be changed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unknown order is an error",
+      "steps": [
+        {
+          "tool": "order_confirm",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "order_id": "missing"
+          },
+          "error": "Order not found"
+        }
+      ]
+    },
+    {
+      "name": "a handoff leaves a note and doesn't claim a transfer",
+      "steps": [
+        {
+          "tool": "handoff_to_human",
+          "args": {
+            "restaurant_id": "test_kitchen",
+            "call_id": "call-1",
+            "reason": "Allergy question"
+          },
+          "expect": {
+            "transferred": false,
+            "message": "Handoff requested; please call the restaurant directly."
+          }
+        }
+      ]
+    }
+  ]
+}

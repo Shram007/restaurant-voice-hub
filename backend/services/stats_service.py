@@ -1,153 +1,109 @@
-from datetime import datetime, timedelta
-from typing import Dict, Any, Optional, List
-from backend.database import supabase
+from typing import Any, Dict, List, Optional
+
+from backend import database as db
+from backend.errors import NotFound
+from backend.services.order_service import PLACED_STATUSES
+from backend.services.time_window import resolve_time_window
+
+
+def _seconds(duration: Any) -> Optional[int]:
+    """Reads 154, "154" or "2:34"."""
+    try:
+        minutes, _, seconds = str(duration).rpartition(":")
+        return int(minutes or 0) * 60 + int(seconds)
+    except ValueError:
+        return None
+
+
+def summarize(orders: List[Dict[str, Any]], calls: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Dashboard figures. A call that placed an order and also asked for a person still counts once."""
+    by_call: Dict[str, List[Dict[str, Any]]] = {}
+    for call in calls:
+        by_call.setdefault((call.get("data") or {}).get("call_id") or call["id"], []).append(call)
+
+    def share(call_type: str) -> int:
+        hits = sum(any(row["type"] == call_type for row in rows) for rows in by_call.values())
+        return round(100 * hits / len(by_call)) if by_call else 0
+
+    durations = [_seconds((row.get("data") or {}).get("duration")) for row in calls]
+    durations = [d for d in durations if d is not None]
+    average = round(sum(durations) / len(durations)) if durations else None
+
+    placed = [o for o in orders if o["status"] in PLACED_STATUSES]
+    revenue = round(sum(float(o["total"]) for o in placed), 2)
+    return {
+        "aiStatus": "online",
+        "callsToday": len(by_call),
+        "ordersToday": len(placed),
+        "revenue": revenue,
+        "avgOrderValue": round(revenue / len(placed), 2) if placed else 0,
+        "conversionRate": share("order"),
+        "avgCallDuration": f"{average // 60}:{average % 60:02d}" if average is not None else None,
+        "fallbackRate": share("handoff"),
+    }
 
 
 class StatsService:
     @staticmethod
-    def _resolve_time_window(
-        time_range: str = "today",
-        start_date: Optional[str] = None,
-        end_date: Optional[str] = None,
-    ):
-        now = datetime.utcnow()
-
-        def _parse_iso(value: Optional[str]) -> Optional[datetime]:
-            if not value:
-                return None
-            try:
-                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-                return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
-            except Exception:
-                return None
-
-        if time_range == "custom":
-            start = _parse_iso(start_date)
-            end = _parse_iso(end_date) or now
-            if start:
-                return start.isoformat(), end.isoformat()
-
-        if time_range == "week":
-            return (now - timedelta(days=7)).isoformat(), now.isoformat()
-        if time_range == "month":
-            return (now - timedelta(days=30)).isoformat(), now.isoformat()
-        if time_range == "year":
-            return (now - timedelta(days=365)).isoformat(), now.isoformat()
-
-        start_of_day = datetime(now.year, now.month, now.day)
-        return start_of_day.isoformat(), now.isoformat()
-
-    @staticmethod
     def _flatten_call_log(record: Dict[str, Any]) -> Dict[str, Any]:
-        payload = record.get("data") or {}
-        if not isinstance(payload, dict):
-            payload = {}
-
-        raw_outcome = payload.get("outcome", record.get("type"))
-        outcome = "transferred" if raw_outcome == "handoff" else raw_outcome
-
+        payload = record.get("data")
+        payload = payload if isinstance(payload, dict) else {}
         return {
             **record,
-            "phone": payload.get("phone", record.get("phone")),
-            "duration": payload.get("duration", record.get("duration")),
-            "outcome": outcome,
-            "transfer_reason": payload.get("reason", record.get("transfer_reason")),
+            "phone": payload.get("phone"),
+            "duration": payload.get("duration"),
+            "outcome": payload.get("outcome", record.get("type")),
+            "transfer_reason": payload.get("reason"),
             "timestamp": record.get("created_at"),
         }
 
     @staticmethod
-    def get_stats(restaurant_id: Optional[str] = None) -> Dict[str, Any]:
-        try:
-            start_iso, _ = StatsService._resolve_time_window("today")
+    def get_stats(restaurant_id: str) -> Dict[str, Any]:
+        start, _ = resolve_time_window("today")
 
-            orders_query = supabase.table("orders").select("*").gte("created_at", start_iso)
-            if restaurant_id:
-                orders_query = orders_query.eq("restaurant_id", restaurant_id)
-            orders_resp = orders_query.execute()
-            orders = orders_resp.data
+        def since_midnight(name: str) -> List[Dict[str, Any]]:
+            return db.run(db.table(name).select("*").eq("restaurant_id", restaurant_id).gte("created_at", start)).data
 
-            calls_query = supabase.table("call_logs").select("*", count="exact").gte("created_at", start_iso)
-            if restaurant_id:
-                calls_query = calls_query.eq("restaurant_id", restaurant_id)
-            calls_resp = calls_query.execute()
-
-            calls_count = calls_resp.count or 0
-
-            confirmed_orders = [o for o in orders if o["status"] == "confirmed"]
-            revenue = sum(float(o["total"]) for o in confirmed_orders)
-
-            return {
-                "aiStatus": "online",
-                "callsToday": calls_count,
-                "ordersToday": len(orders),
-                "revenue": revenue,
-                "avgOrderValue": revenue / len(confirmed_orders) if confirmed_orders else 0,
-                "conversionRate": 0,
-                "avgCallDuration": "0:00",
-                "fallbackRate": 0,
-            }
-        except Exception as e:
-            print(f"Stats error: {e}")
-            return {}
+        return summarize(since_midnight("orders"), since_midnight("call_logs"))
 
     @staticmethod
     def get_call_logs(
-        restaurant_id: Optional[str] = None,
+        restaurant_id: str,
         time_range: str = "today",
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
-    ):
-        try:
-            start_iso, end_iso = StatsService._resolve_time_window(time_range, start_date, end_date)
-
-            query = supabase.table("call_logs").select("*").order("created_at", desc=True)
-            query = query.gte("created_at", start_iso).lte("created_at", end_iso)
-            if restaurant_id:
-                query = query.eq("restaurant_id", restaurant_id)
-
-            response = query.execute()
-            return [StatsService._flatten_call_log(record) for record in response.data]
-        except:
-            return []
+    ) -> List[Dict[str, Any]]:
+        start, end = resolve_time_window(time_range, start_date, end_date)
+        query = (
+            db.table("call_logs")
+            .select("*")
+            .eq("restaurant_id", restaurant_id)
+            .gte("created_at", start)
+            .lte("created_at", end)
+            .order("created_at", desc=True)
+        )
+        return [StatsService._flatten_call_log(record) for record in db.run(query).data]
 
     @staticmethod
-    def get_call_detail(call_id: str, restaurant_id: Optional[str] = None):
-        try:
-            query = supabase.table("call_logs").select("*").eq("id", call_id)
-            if restaurant_id:
-                query = query.eq("restaurant_id", restaurant_id)
-
-            response = query.single().execute()
-            return StatsService._flatten_call_log(response.data) if response.data else None
-        except:
-            return None
+    def get_call_detail(call_id: str, restaurant_id: str) -> Dict[str, Any]:
+        data = db.run(db.table("call_logs").select("*").eq("id", call_id).eq("restaurant_id", restaurant_id)).data
+        if not data:
+            raise NotFound("Call not found")
+        return StatsService._flatten_call_log(data[0])
 
     @staticmethod
-    def get_faqs_list(restaurant_id: str):
-        try:
-            response = supabase.table("faqs").select("*").eq("restaurant_id", restaurant_id).execute()
-            return response.data
-        except Exception:
-            return []
+    def get_faqs_list(restaurant_id: str) -> List[Dict[str, Any]]:
+        return db.run(db.table("faqs").select("*").eq("restaurant_id", restaurant_id).order("created_at")).data
 
     @staticmethod
-    def bulk_replace_faqs(restaurant_id: str, faqs: List[Dict[str, Any]]):
-        try:
-            sanitized = [
-                {
-                    "restaurant_id": restaurant_id,
-                    "question": faq.get("question", "").strip(),
-                    "answer": faq.get("answer", "").strip(),
-                }
-                for faq in faqs
-                if faq.get("question") and faq.get("answer")
-            ]
-
-            supabase.table("faqs").delete().eq("restaurant_id", restaurant_id).execute()
-
-            if sanitized:
-                supabase.table("faqs").insert(sanitized).execute()
-
-            return {"status": "success", "count": len(sanitized)}
-        except Exception:
-            raise
+    def bulk_replace_faqs(restaurant_id: str, faqs: List[Dict[str, Any]]) -> Dict[str, Any]:
+        new = [
+            {"restaurant_id": restaurant_id, "question": faq["question"].strip(), "answer": faq["answer"].strip()}
+            for faq in faqs
+            if faq["question"].strip() and faq["answer"].strip()
+        ]
+        old = db.run(db.table("faqs").select("id").eq("restaurant_id", restaurant_id)).data
+        if new:
+            db.run(db.table("faqs").insert(new))
+        db.delete_rows("faqs", "id", [r["id"] for r in old])
+        return {"status": "success", "count": len(new)}

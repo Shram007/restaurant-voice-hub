@@ -13,8 +13,9 @@ Run with:  python backend/mcp_server.py
 from __future__ import annotations
 
 import json
-import sys
 import os
+import sys
+from typing import Optional
 
 # ── Inline MCP transport (stdio) ─────────────────────────────────────────────
 # We implement a minimal JSON-RPC 2.0 / MCP stdio server without requiring
@@ -27,15 +28,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Services and models are imported lazily inside dispatch_tool so that importing
 # this module (e.g. in tests) does not require a live Supabase connection.
-from backend.config import settings
-
+from backend.config import settings  # noqa: E402
 
 # ── Tool registry ─────────────────────────────────────────────────────────────
 
 TOOLS = {
     "menu_search": {
         "name": "menu_search",
-        "description": "Search the restaurant menu by keyword. Returns matching items with name, category, price, and description.",
+        "description": "Search the restaurant menu and FAQs by keyword. Returns matching items with name, category, price and availability, plus matching questions and answers.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -58,7 +58,7 @@ TOOLS = {
     },
     "order_create_or_update": {
         "name": "order_create_or_update",
-        "description": "Create a new order or update an existing pending order with additional items.",
+        "description": "Create an order, or update a draft one. Items, when sent, replace the whole list; anything left out keeps its saved value.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -129,7 +129,7 @@ TOOLS = {
                 "payment_mode": {
                     "type": "string",
                     "enum": ["pay_at_pickup", "payment_link"],
-                    "description": "Payment mode (default: pay_at_pickup).",
+                    "description": "No payment provider is connected yet, so every order is paid at pickup.",
                 },
             },
             "required": ["restaurant_id", "order_id"],
@@ -137,7 +137,7 @@ TOOLS = {
     },
     "handoff_to_human": {
         "name": "handoff_to_human",
-        "description": "Escalate the call to a human agent when the AI cannot handle the request.",
+        "description": "Leave a note for the restaurant's staff when the AI cannot handle the request. It does not connect the caller to anyone.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -158,14 +158,14 @@ TOOLS = {
 def dispatch_tool(name: str, arguments: dict) -> str:
     """Call the underlying service and return the result as a JSON string."""
     # Lazy imports so that loading this module does not require a live DB connection.
+    from backend.models import (
+        EtaRequest,
+        HandoffRequest,
+        OrderConfirmRequest,
+        OrderCreateRequest,
+    )
     from backend.services.menu_service import MenuService
     from backend.services.order_service import OrderService
-    from backend.models import (
-        OrderCreateRequest,
-        EtaRequest,
-        OrderConfirmRequest,
-        HandoffRequest,
-    )
 
     if name == "menu_search":
         result = MenuService.search_menu(
@@ -173,29 +173,29 @@ def dispatch_tool(name: str, arguments: dict) -> str:
             query=arguments.get("query"),
             limit=arguments.get("limit", 20),
         )
-        return json.dumps(result.dict() if hasattr(result, "dict") else result)
+        return json.dumps(result.model_dump())
 
     elif name == "order_create_or_update":
         req = OrderCreateRequest(**arguments)
         result = OrderService.create_or_update_order(req)
-        return json.dumps(result.dict() if hasattr(result, "dict") else result)
+        return json.dumps(result.model_dump())
 
     elif name == "get_eta":
         req = EtaRequest(**arguments)
         # OrderService.get_eta computes ETA from kitchen load; order_id is
         # validated by EtaRequest but the underlying service only needs restaurant_id.
         result = OrderService.get_eta(req.restaurant_id)
-        return json.dumps(result.dict() if hasattr(result, "dict") else result)
+        return json.dumps(result.model_dump())
 
     elif name == "order_confirm":
         req = OrderConfirmRequest(**arguments)
         result = OrderService.confirm_order(req)
-        return json.dumps(result.dict() if hasattr(result, "dict") else result)
+        return json.dumps(result.model_dump())
 
     elif name == "handoff_to_human":
         req = HandoffRequest(**arguments)
         result = OrderService.handoff_to_human(req)
-        return json.dumps(result.dict() if hasattr(result, "dict") else result)
+        return json.dumps(result.model_dump())
 
     else:
         raise ValueError(f"Unknown tool: {name}")
@@ -203,7 +203,10 @@ def dispatch_tool(name: str, arguments: dict) -> str:
 
 # ── JSON-RPC / MCP handler ────────────────────────────────────────────────────
 
-def handle_request(request: dict) -> dict:
+def handle_request(request: dict) -> Optional[dict]:
+    """Answer one message. Notifications have no id and get no answer."""
+    if "id" not in request:
+        return None
     method = request.get("method", "")
     req_id = request.get("id")
     params = request.get("params", {})
@@ -219,6 +222,9 @@ def handle_request(request: dict) -> dict:
                 "serverInfo": {"name": "restaurant-voice-hub", "version": "1.0.0"},
             },
         }
+
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
     # List available tools
     if method == "tools/list":
@@ -279,7 +285,8 @@ def run_stdio():
             }
         else:
             response = handle_request(request)
-        print(json.dumps(response), flush=True)
+        if response is not None:
+            print(json.dumps(response), flush=True)
 
 
 if __name__ == "__main__":

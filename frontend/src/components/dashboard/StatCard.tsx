@@ -6,10 +6,6 @@ interface StatCardProps {
   value: string | number;
   subtitle?: string;
   icon: ReactNode;
-  trend?: {
-    value: number;
-    isPositive: boolean;
-  };
   variant?: "default" | "primary" | "success" | "warning";
 }
 
@@ -27,50 +23,16 @@ const iconVariantStyles = {
   warning: "bg-warning/10 text-warning",
 };
 
-export function StatCard({
-  title,
-  value,
-  subtitle,
-  icon,
-  trend,
-  variant = "default",
-}: StatCardProps) {
+export function StatCard({ title, value, subtitle, icon, variant = "default" }: StatCardProps) {
   return (
-    <div
-      className={cn(
-        "rounded-2xl border p-5 shadow-card transition-all duration-200 hover:shadow-card-hover animate-slide-up",
-        variantStyles[variant]
-      )}
-    >
-      <div className="flex items-start justify-between">
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          <p className="text-3xl font-bold text-foreground">{value}</p>
-          {subtitle && (
-            <p className="text-xs text-muted-foreground">{subtitle}</p>
-          )}
-          {trend && (
-            <div className="flex items-center gap-1 pt-1">
-              <span
-                className={cn(
-                  "text-xs font-medium",
-                  trend.isPositive ? "text-success" : "text-destructive"
-                )}
-              >
-                {trend.isPositive ? "↑" : "↓"} {Math.abs(trend.value)}%
-              </span>
-              <span className="text-xs text-muted-foreground">vs last week</span>
-            </div>
-          )}
-        </div>
-        <div
-          className={cn(
-            "flex items-center justify-center w-12 h-12 rounded-xl",
-            iconVariantStyles[variant]
-          )}
-        >
-          {icon}
-        </div>
+    <div className={cn("flex items-start justify-between gap-2 rounded-2xl border p-4 shadow-card sm:p-5", variantStyles[variant])}>
+      <div className="min-w-0 space-y-1">
+        <p className="text-sm font-medium text-muted-foreground">{title}</p>
+        <p className="text-2xl font-bold tabular-nums text-foreground sm:text-3xl">{value}</p>
+        {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+      </div>
+      <div className={cn("hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl sm:flex", iconVariantStyles[variant])}>
+        {icon}
       </div>
     </div>
   );

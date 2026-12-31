@@ -1,0 +1,14 @@
+line-length = 125
+target-version = "py39"
+
+[lint]
+select = ["E", "F", "W", "I", "B"]
+# FastAPI reads its Depends, File and Form markers from argument defaults.
+extend-ignore = ["B008"]
+
+[lint.isort]
+known-first-party = ["backend"]
+
+[lint.per-file-ignores]
+# Tool descriptions are sentences the agent reads.
+"backend/mcp_server.py" = ["E501"]

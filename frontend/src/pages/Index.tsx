@@ -1,250 +1,94 @@
-import { useEffect, useState } from "react";
-import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { StatCard } from "@/components/dashboard/StatCard";
-import { StatusIndicator } from "@/components/dashboard/StatusIndicator";
-import { Button } from "@/components/ui/button";
-import { api } from "@/services/api";
-import {
-  Phone,
-  ShoppingBag,
-  DollarSign,
-  TrendingUp,
-  Link as LinkIcon,
-  Upload,
-  ArrowRight,
-  Mic,
-} from "lucide-react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
-import { useVoiceAgent } from "@/hooks/use-voice-agent";
-import { useRestaurant } from "@/restaurant-context";
+import { ArrowRight, DollarSign, Mic, Phone, ShoppingBag, TrendingUp } from "lucide-react";
+import { SampleCall } from "@/components/call/SampleCall";
+import { OrderPill } from "@/components/dashboard/Pills";
+import { StatCard } from "@/components/dashboard/StatCard";
+import { Page } from "@/components/layout/DashboardLayout";
+import { Empty, LoadState } from "@/components/LoadState";
+import { Button } from "@/components/ui/button";
+import { useData } from "@/data-context";
+import { useRestaurantData } from "@/hooks/use-restaurant-data";
+import { itemList, money, when } from "@/lib/format";
+
+const LiveCall = lazy(() => import("@/components/call/LiveCall"));
 
 const Index = () => {
-  const [stats, setStats] = useState<any>(null);
-  const [recentOrders, setRecentOrders] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const { selectedRestaurantId } = useRestaurant();
-  
-  const { status, isSpeaking, startConversation, stopConversation } = useVoiceAgent();
-  const isConnected = status === "connected";
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const [statsData, ordersData] = await Promise.all([
-          api.getStats(selectedRestaurantId),
-          api.getOrders("today", selectedRestaurantId)
-        ]);
-        setStats(statsData);
-        setRecentOrders(ordersData.slice(0, 3));
-      } catch (error) {
-        console.error("Error fetching dashboard data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, [selectedRestaurantId]);
+  const { source } = useData();
+  const stats = useRestaurantData("stats", (api, id) => api.getStats(id), { poll: true });
+  const orders = useRestaurantData("orders-today", (api, id) => api.getOrders(id, "today"), { poll: true });
 
   return (
-    <DashboardLayout
-      title="Dashboard"
-      subtitle="Welcome back! Here's what's happening with your AI assistant."
-    >
-      <div className="space-y-8">
-        {/* AI Status Card */}
-        <div className="bg-card rounded-2xl border p-6 shadow-card animate-slide-up">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <Page title="Overview" subtitle="What your voice assistant has done today.">
+      <div className="space-y-6">
+        {source === "demo" ? (
+          <SampleCall />
+        ) : (
+          <section className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-card sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
-              <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10">
-                <Mic className="w-7 h-7 text-primary" />
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <Mic className="h-7 w-7" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-foreground">
-                  AI Voice Assistant
-                </h2>
-                <StatusIndicator
-                  status={stats?.aiStatus ?? "online"}
-                  label={stats?.aiStatus === "online" ? "Online & Ready" : "Offline"}
-                  size="sm"
-                />
+                <h2 className="text-lg font-semibold">AI Voice Assistant</h2>
+                <p className="text-sm text-muted-foreground">
+                  {stats.data ? "The server and its database are up." : stats.error ? "Offline" : "Checking the server…"}
+                </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-3">
-              <Button
-                variant={isConnected ? "destructive" : "default"}
-                onClick={isConnected ? stopConversation : startConversation}
-                className="min-w-[140px]"
-              >
-                {isConnected ? (
-                  <>
-                    <Mic className="w-4 h-4 mr-2 animate-pulse" />
-                    User Connected
-                  </>
-                ) : (
-                  <>
-                    <Phone className="w-4 h-4 mr-2" />
-                    Connect Agent
-                  </>
-                )}
-              </Button>
-              <Button variant="outline" asChild>
-                <Link to="/setup">
-                  <LinkIcon className="w-4 h-4" />
-                  Connect POS
-                </Link>
-              </Button>
-              <Button variant="outline" asChild>
-                <Link to="/menu">
-                  <Upload className="w-4 h-4" />
-                  Upload Menu
-                </Link>
-              </Button>
-              <Button asChild>
+            <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+              <LiveCall />
+            </Suspense>
+          </section>
+        )}
+
+        <LoadState query={stats}>
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+            <StatCard title="Calls today" value={stats.data?.callsToday ?? 0} icon={<Phone className="h-5 w-5" />} variant="primary" />
+            <StatCard title="Orders placed" value={stats.data?.ordersToday ?? 0} icon={<ShoppingBag className="h-5 w-5" />} variant="success" />
+            <StatCard title="Revenue today" value={money(stats.data?.revenue)} icon={<DollarSign className="h-5 w-5" />} />
+            <StatCard title="Calls that order" value={`${stats.data?.conversionRate ?? 0}%`} icon={<TrendingUp className="h-5 w-5" />} />
+          </div>
+        </LoadState>
+
+        {!stats.error && (
+          <section className="rounded-2xl border bg-card shadow-card">
+            <div className="flex items-center justify-between border-b p-4 sm:px-5">
+              <h2 className="font-semibold">Today's orders</h2>
+              <Button variant="ghost" size="sm" asChild>
                 <Link to="/orders">
-                  View Orders
-                  <ArrowRight className="w-4 h-4" />
+                  View all
+                  <ArrowRight />
                 </Link>
               </Button>
             </div>
-          </div>
-        </div>
-
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            title="Calls Today"
-            value={stats?.callsToday ?? 0}
-            icon={<Phone className="w-5 h-5" />}
-            trend={{ value: 12, isPositive: true }}
-            variant="primary"
-          />
-          <StatCard
-            title="Orders Placed"
-            value={stats?.ordersToday ?? 0}
-            icon={<ShoppingBag className="w-5 h-5" />}
-            trend={{ value: 8, isPositive: true }}
-            variant="success"
-          />
-          <StatCard
-            title="Today's Revenue"
-            value={`$${(stats?.revenue ?? 0).toLocaleString()}`}
-            icon={<DollarSign className="w-5 h-5" />}
-            trend={{ value: 15, isPositive: true }}
-          />
-          <StatCard
-            title="Conversion Rate"
-            value={`${stats?.conversionRate?.toFixed(0) ?? 0}%`}
-            icon={<TrendingUp className="w-5 h-5" />}
-            subtitle="Calls → Orders"
-          />
-        </div>
-
-        {/* Recent Orders */}
-        <div className="bg-card rounded-2xl border shadow-card animate-slide-up">
-          <div className="flex items-center justify-between p-5 border-b border-border">
-            <h3 className="font-semibold text-foreground">Recent Orders</h3>
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/orders">
-                View All
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </Button>
-          </div>
-          <div className="divide-y divide-border">
-            {recentOrders.map((order) => (
-              <div
-                key={order.id}
-                className="flex items-center justify-between p-5 hover:bg-muted/50 transition-colors"
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-3">
-                    <p className="font-medium text-foreground">
-                      {order.customer_name}
-                    </p>
-                    <span className="text-xs text-muted-foreground">
-                      {order.id}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground truncate">
-                    {order.items}
-                  </p>
-                </div>
-                <div className="flex items-center gap-4 ml-4">
-                  <div className="text-right">
-                    <p className="font-semibold text-foreground">
-                      ${order.total.toFixed(2)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{order.eta}</p>
-                  </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-xs font-medium ${order.status === "confirmed"
-                        ? "bg-primary/10 text-primary"
-                        : order.status === "in_progress"
-                          ? "bg-warning/10 text-warning"
-                          : "bg-success/10 text-success"
-                      }`}
-                  >
-                    {order.status === "in_progress"
-                      ? "In Progress"
-                      : order.status.charAt(0).toUpperCase() +
-                      order.status.slice(1)}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Quick Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Link
-            to="/calls"
-            className="group bg-card rounded-2xl border p-5 shadow-card hover:shadow-card-hover transition-all duration-200"
-          >
-            <div className="flex items-center gap-4">
-              <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-secondary group-hover:bg-primary/10 transition-colors">
-                <Phone className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
-              </div>
-              <div>
-                <p className="font-semibold text-foreground">Call Logs</p>
-                <p className="text-sm text-muted-foreground">View AI insights</p>
-              </div>
-            </div>
-          </Link>
-
-          <Link
-            to="/menu"
-            className="group bg-card rounded-2xl border p-5 shadow-card hover:shadow-card-hover transition-all duration-200"
-          >
-            <div className="flex items-center gap-4">
-              <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-secondary group-hover:bg-primary/10 transition-colors">
-                <Upload className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
-              </div>
-              <div>
-                <p className="font-semibold text-foreground">Menu & FAQs</p>
-                <p className="text-sm text-muted-foreground">Manage content</p>
-              </div>
-            </div>
-          </Link>
-
-          <Link
-            to="/settings"
-            className="group bg-card rounded-2xl border p-5 shadow-card hover:shadow-card-hover transition-all duration-200"
-          >
-            <div className="flex items-center gap-4">
-              <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-secondary group-hover:bg-primary/10 transition-colors">
-                <LinkIcon className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
-              </div>
-              <div>
-                <p className="font-semibold text-foreground">Settings</p>
-                <p className="text-sm text-muted-foreground">Configure AI</p>
-              </div>
-            </div>
-          </Link>
-        </div>
+            <LoadState query={orders}>
+              {orders.data?.length ? (
+                <ul className="divide-y">
+                  {orders.data.slice(0, 4).map((order) => (
+                    <li key={order.order_id} className="flex items-center justify-between gap-4 p-4 sm:px-5">
+                      <div className="min-w-0">
+                        <p className="font-medium">{order.customer_name || "No name yet"}</p>
+                        <p className="truncate text-sm text-muted-foreground">{itemList(order.items) || "Nothing yet"}</p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-4">
+                        <div className="text-right">
+                          <p className="font-semibold tabular-nums">{money(order.total)}</p>
+                          <p className="hidden text-xs text-muted-foreground sm:block">{when(order.created_at)}</p>
+                        </div>
+                        <OrderPill status={order.status} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty>No orders yet today.</Empty>
+              )}
+            </LoadState>
+          </section>
+        )}
       </div>
-    </DashboardLayout>
+    </Page>
   );
 };
 
